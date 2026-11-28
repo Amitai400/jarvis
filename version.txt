@@ -1,3 +1,4 @@
-version=4.7
-sha256=ece394c59b0e314e5069987e8a5224d4cb18070deb99afb3e976a8f8adae08b1
-zip=https://github.com/Amitai400/jarvis/releases/download/v4.7/1-app47.zip
+version=4.8
+sha256=05e7beaee7dcb9e323f0b9ea9e8cb636c3be1b3410be31431fe9f7a5d276407b
+zip=https://github.com/Amitai400/jarvis/releases/download/v4.8/1-app48.zip
+sig=vNYIb9SNJseSIjHsOPJ9szmRIJla/cBnvmYc9mtJbFnKrOLojGDshR/uHnVvsMUqkjL4bWIxi7HV2CroSgkTBw==
