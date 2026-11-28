@@ -394,7 +394,7 @@ def key_setup_window():
     tk.Label(root, text="ברוך הבא! עוד צעד אחד קטן", font=("Segoe UI", 22, "bold"), fg="#4dd8ff",
              bg="#02060d").pack(pady=(24, 8))
     tk.Label(root, text="ג'רוויס צריך מפתח אחד כדי לעבוד.\nהדבק אותו כאן (הוא מתחיל ב-gsk_)\n"
-             "ולחץ Enter או על הכפתור.\nהדבקה: Ctrl+V, או קליק ימני בתיבה ואז Paste.",
+             "הכי קל: לחץ \"העתקה\" בלינק של המפתח, והוא ייכנס לבד.\nאו לחץ על הכפתור \"הדבק מהלוח\".",
              font=("Segoe UI", 14), fg="#d6e8f2", bg="#02060d", justify="center").pack(pady=8)
     entry = tk.Entry(root, font=("Consolas", 15), width=46, justify="left", bg="#07131f", fg="#9be8ff",
                      insertbackground="#9be8ff", relief="flat")
@@ -419,11 +419,52 @@ def key_setup_window():
         result["ok"] = True
         root.destroy()
 
+    def clip_text():
+        try:
+            return root.clipboard_get()
+        except Exception:
+            return ""
+
+    def paste_clip(event=None):
+        t = clean_key(clip_text())
+        if t:
+            entry.delete(0, "end")
+            entry.insert(0, t)
+        return "break"
+
+    state = {"tried": ""}
+
+    def watch_clip():
+        try:
+            t = clean_key(clip_text())
+            if KEY_RE.match(t) and t != state["tried"]:
+                state["tried"] = t
+                paste_clip()
+                submit()
+        except Exception:
+            pass
+        try:
+            root.after(600, watch_clip)
+        except Exception:
+            pass
+
+    def ctrl_keys(event):
+        if event.keycode == 86:  # Ctrl+V on any keyboard layout (also Hebrew)
+            return paste_clip()
+        return None
+
+    menu = tk.Menu(root, tearoff=0)
+    menu.add_command(label="הדבק", command=paste_clip)
+    entry.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
+    entry.bind("<Control-Key>", ctrl_keys)
+    tk.Button(root, text="הדבק מהלוח", font=("Segoe UI", 13), bg="#16324a", fg="white",
+              activebackground="#0f2538", relief="flat", command=paste_clip).pack(pady=2, ipadx=14, ipady=3)
     btn = tk.Button(root, text="שמור והמשך", font=("Segoe UI", 15, "bold"), bg="#2b6cff", fg="white",
                     activebackground="#1f50c0", relief="flat", command=submit)
     btn.pack(pady=10, ipadx=20, ipady=6)
     entry.bind("<Return>", submit)
     entry.focus_set()
+    root.after(600, watch_clip)
     root.mainloop()
     return result["ok"]
 
