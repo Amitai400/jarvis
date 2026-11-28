@@ -1,3 +1,3 @@
-version=4.3
-sha256=b627421e8555e33ef4188a6b2e8e1215e6f51227fcabce1b9d9209652d9e1392
-zip=https://github.com/Amitai400/jarvis/releases/download/v4.3/1-app43.zip
+version=4.4
+sha256=24f77debec6afe6433f5266498dd906dde68d077bb36e9f55a66e640f7e10216
+zip=https://github.com/Amitai400/jarvis/releases/download/v4.4/1-app44.zip
