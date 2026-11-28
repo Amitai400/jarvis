@@ -1,0 +1,7 @@
+config.env
+*.env
+!config.defaults.env
+mics.txt
+.venv/
+.backup/
+__pycache__/
