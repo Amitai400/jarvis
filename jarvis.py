@@ -169,7 +169,8 @@ def transcribe(cfg, wav_bytes):
             files={"file": ("rec.wav", wav_bytes, "audio/wav")},
             data={
                 "model": cfg.get("STT_MODEL", "whisper-large-v3"),
-                "language": "he",
+                **({"language": cfg["STT_LANGUAGE"]} if cfg.get("STT_LANGUAGE", "auto").strip().lower() not in ("", "auto") else {}),
+                "prompt": cfg.get("STT_PROMPT", "שיחה בעברית ובאנגלית עם ג'רוויס. Jarvis."),
                 "response_format": "json",
                 "temperature": "0",
             },
@@ -238,16 +239,21 @@ def clean_for_speech(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def synth_to_file(cfg, text, path):
+def voice_for(cfg, lang):
+    if lang == "en":
+        return (cfg.get("TTS_VOICE_EN") or "en-GB-RyanNeural", cfg.get("TTS_RATE_EN") or "+0%",
+                cfg.get("TTS_PITCH_EN") or "-8Hz")
+    return (cfg.get("TTS_VOICE") or "he-IL-AvriNeural", cfg.get("TTS_RATE") or "+30%",
+            cfg.get("TTS_PITCH") or "-15Hz")
+
+
+def synth_to_file(cfg, text, path, lang="he"):
     import edge_tts
 
+    voice, rate, pitch = voice_for(cfg, lang)
+
     async def run():
-        comm = edge_tts.Communicate(
-            text,
-            cfg.get("TTS_VOICE") or "he-IL-AvriNeural",
-            rate=cfg.get("TTS_RATE") or "+30%",
-            pitch=cfg.get("TTS_PITCH") or "-15Hz",
-        )
+        comm = edge_tts.Communicate(text, voice, rate=rate, pitch=pitch)
         await comm.save(path)
 
     try:
@@ -296,6 +302,50 @@ class Player:
 # ---------------------------------------------------------------- מוח משותף
 
 
+EN_RULES = (
+    "LANGUAGE OVERRIDE: reply ONLY in English from now on, even if he speaks Hebrew. "
+    "You are Jarvis in the style of the Iron Man films: calm, dignified, dry British wit, loyal and warm underneath. "
+    "Address him as 'sir' now and then, not in every sentence. Keep the personal knowledge about him. "
+    "This is a spoken conversation: two to four short sentences, no lists, no asterisks, no emojis, no special symbols. "
+    "If he asks you to speak Hebrew, tell him to say 'דבר עברית'."
+)
+
+_HE_CMD = re.compile(r"(דבר|תדבר|דברי|נדבר|תעבור|עבור|תחזור|חזור)\s*(ב|ל|אל\s)?\s*עברית|(speak|talk|switch to|go back to|back to)\s*(in\s*)?hebrew", re.I)
+_EN_CMD = re.compile(r"(דבר|תדבר|דברי|נדבר|תעבור|עבור|תחזור|חזור)\s*(ב|ל|אל\s)?\s*אנגלית|(speak|talk|switch to|go back to|back to)\s*(in\s*)?english", re.I)
+
+
+def detect_lang_command(text):
+    t = (text or "").strip()
+    if not t or len(t) > 60:
+        return None
+    if _HE_CMD.search(t):
+        return "he"
+    if _EN_CMD.search(t):
+        return "en"
+    return None
+
+
+def set_config_value(key, value, path=None):
+    path = path or os.path.join(BASE_DIR, "config.env")
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+    out, done = [], False
+    for ln in lines:
+        if ln.split("=", 1)[0].strip().upper() == key.upper() and "=" in ln:
+            if not done:
+                out.append(key + "=" + value)
+                done = True
+        else:
+            out.append(ln)
+    if not done:
+        out.append(key + "=" + value)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+
+
 class Brain:
     def __init__(self):
         self.cfg = load_config()
@@ -304,12 +354,30 @@ class Brain:
         self.turns = int(self.cfg.get("MEMORY_TURNS", "10") or 10)
         self.tmpdir = tempfile.mkdtemp(prefix="jarvis_")
         self.player = Player()
+        self.lang = "he" if (self.cfg.get("REPLY_LANG", "en").strip().lower() == "he") else "en"
+
+    def system_prompt(self):
+        if self.lang == "en":
+            return self.prompt + "\n\n" + EN_RULES
+        return self.prompt
+
+    def set_lang(self, lang):
+        self.lang = lang
+        self.cfg["REPLY_LANG"] = lang
+        try:
+            set_config_value("REPLY_LANG", lang)
+        except OSError:
+            pass
 
     def ask(self, user_text):
+        cmd = detect_lang_command(user_text)
+        if cmd:
+            self.set_lang(cmd)
+            return ("Of course, sir. English it is." if cmd == "en" else "בטח אחי, עוברים לעברית.")
         self.history.append({"role": "user", "content": user_text})
         self.history = self.history[-self.turns * 2 :]
         try:
-            reply = chat(self.cfg, self.prompt, self.history)
+            reply = chat(self.cfg, self.system_prompt(), self.history)
         except FriendlyError:
             self.history.pop()
             raise
@@ -322,7 +390,7 @@ class Brain:
         if not spoken:
             return
         path = os.path.join(self.tmpdir, "reply%d.mp3" % int(time.time() * 1000))
-        synth_to_file(self.cfg, spoken, path)
+        synth_to_file(self.cfg, spoken, path, self.lang)
         try:
             self.player.play(path)
         finally:
@@ -480,7 +548,7 @@ def ensure_key():
 
 
 class ClapDetector:
-    """Gets the loudest sample of every 20ms block. Returns True when it hears a double clap."""
+    """Gets the loudest sample of every 20ms block. Returns 2 (double) or 3 (triple) when a clap group ends, else 0."""
 
     def __init__(self, sensitivity=1.0, now=0.0):
         self.sens = max(0.3, min(3.0, sensitivity))
@@ -504,12 +572,16 @@ class ClapDetector:
             self.pending = [now, peak, []]
         elif peak < thresh:
             self.floor += (peak - self.floor) * 0.02
-        self.claps = [c for c in self.claps if now - c < 1.3]
-        if len(self.claps) >= 2 and 0.2 <= self.claps[-1] - self.claps[-2] <= 1.2:
+        # a group ends when 0.7s pass with no new clap; then we report how many claps it had
+        if self.claps and self.pending is None and now - self.claps[-1] > 0.7:
+            n = len(self.claps)
             self.claps = []
-            self.cool = now + 1.5
-            return True
-        return False
+            if n >= 2:
+                self.cool = now + 1.0
+                return min(n, 3)
+        elif len(self.claps) >= 2 and self.claps[-1] - self.claps[-2] > 0.7:
+            self.claps = self.claps[-1:]
+        return 0
 
 
 class ClapListener:
@@ -544,8 +616,9 @@ class ClapListener:
                 try:
                     a = array.array("h")
                     a.frombytes(bytes(indata))
-                    if det.feed(max((abs(x) for x in a), default=0), time.time()):
-                        self.on_double()
+                    n = det.feed(max((abs(x) for x in a), default=0), time.time())
+                    if n:
+                        self.on_double(n)
                 except Exception:
                     pass
 
@@ -791,9 +864,9 @@ def run_gui():
         canvas.itemconfigure(clock_t, text=time.strftime("%H:%M:%S"), fill=dark if mode == "sleep" else "#2f7fa0")
         canvas.coords(sys_t, 28, 56)
         clap_txt = "ON" if st["clap_ok"] else ("OFF" if clap_on else "DISABLED")
-        canvas.itemconfigure(sys_t, text="SYS: %s\nMIC: %s\nCLAP: %s\nVER: %s" % (
+        canvas.itemconfigure(sys_t, text="SYS: %s\nMIC: %s\nCLAP: %s\nLANG: %s\nVER: %s" % (
             "STANDBY" if st["asleep"] else mode.upper(),
-            "REC" if st["recording"] else "READY", clap_txt, version))
+            "REC" if st["recording"] else "READY", clap_txt, brain.lang.upper(), version))
         root.after(40, frame)
 
     def level_tick():
@@ -863,7 +936,7 @@ def run_gui():
             return
         worker_text(text)
 
-    listener = ClapListener(mic_dev, lambda: q.put(("clap", "")), sens) if clap_on else None
+    listener = ClapListener(mic_dev, lambda n=2: q.put(("clap", n)), sens) if clap_on else None
 
     def sync_listener():
         if listener is None:
@@ -951,9 +1024,10 @@ def run_gui():
                     add_pulse()
                 elif kind == "clap":
                     if st["asleep"]:
-                        wake(True)
-                    elif st["mode"] == "idle" and not st["busy"] and not st["recording"]:
-                        sleep_now()
+                        if val >= 3:  # triple clap wakes him
+                            wake(True)
+                    elif val == 2 and st["mode"] == "idle" and not st["busy"] and not st["recording"]:
+                        sleep_now()  # double clap puts him to sleep
                 elif kind == "err":
                     st["line"] = val
                     st["mode"] = "idle"
