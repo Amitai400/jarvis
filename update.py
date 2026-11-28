@@ -12,7 +12,7 @@ import zipfile
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 UPDATABLE = ["jarvis.py", "update.py", "requirements.txt", "list_mics.bat", "README.txt",
-             "VERSION", "config.defaults.env"]
+             "VERSION", "config.defaults.env", "jarvis_prompt.txt"]
 
 
 def read_kv(text):
