@@ -1,0 +1,11 @@
+# Render setup for Ship Squad: one free web service that serves the game and the multiplayer rooms.
+services:
+  - type: web
+    name: ship-squad
+    runtime: node
+    plan: free
+    branch: ship-squad
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
