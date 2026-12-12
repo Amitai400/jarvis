@@ -1,6 +1,6 @@
 /* Ship Squad service worker - makes the game installable and playable offline.
    When you change the game, bump CACHE (v1 -> v2) so players get the new version. */
-const CACHE = 'ship-squad-v61';
+const CACHE = 'ship-squad-v62';
 const ASSETS = [
   './',
   './index.html',

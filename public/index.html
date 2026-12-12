@@ -220,6 +220,9 @@
   #playTogetherBtn { font-size: 16px; padding: 11px 26px; }
   #setName { font: inherit; font-size: 16px; color: #fff; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.3);
     background: rgba(0,0,0,.35); width: 170px; text-align: center; user-select: text; -webkit-user-select: text; }
+  #setCode { font: inherit; font-size: 16px; color: #fff; padding: 8px 10px; border-radius: 9px; border: 1px solid rgba(255,255,255,.3);
+    background: rgba(0,0,0,.35); width: 120px; text-transform: uppercase; }
+  #setCodeMsg { display: block; color: #ffe94d; min-height: 1em; }
   #setName:focus { outline: none; border-color: #5ce1ff; box-shadow: 0 0 10px rgba(92,225,255,.5); }
   #lobbyScreen input, #friendsScreen input { user-select: text; -webkit-user-select: text; font: inherit; font-size: 16px; color: #fff; padding: 9px 12px; border-radius: 9px;
     border: 1px solid rgba(255,255,255,.3); background: rgba(0,0,0,.35); min-width: 0; }
@@ -628,6 +631,7 @@
   <div class="settings">
     <div class="setrow premiumOnly"><span data-he="🧪 בדיקה: חברים <small>(פותח חברים ו-4 שחקנים מיד)</small>">🧪 TEST: FRIENDS <small>(unlocks friends &amp; 4 players now)</small></span><button class="small toggle" id="setFriendTest">OFF</button></div>
     <div class="setrow"><span data-he="שם השחקן <small>(מופיע לחברים)</small>">PLAYER NAME <small>(friends see it)</small></span><input id="setName" maxlength="12" autocomplete="off" placeholder="PILOT"></div>
+    <div class="setrow"><span><span data-he="קוד סודי">SECRET CODE</span> <small id="setCodeMsg"></small></span><span><input id="setCode" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false"> <button class="small" id="setCodeGo" data-he="אישור">OK</button></span></div>
     <div class="setrow"><span data-he="שפה">LANGUAGE</span><button class="small toggle" id="setLang">ENGLISH</button></div>
     <label><span data-he="עוצמת מוזיקה">MUSIC VOLUME</span> <output id="setMusicVal">100%</output>
       <input type="range" id="setMusic" min="0" max="100" step="5"></label>
@@ -5655,10 +5659,28 @@ document.getElementById('howBtn').addEventListener('click', () => {
   if (document.body.classList.contains('showHow')) document.querySelector('#startScreen .touch-help').scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
 
+// Owner's secret code (Settings → SECRET CODE): gives this device every skin. Only a hash of the code is in the page.
+{
+  const codeHash = t => { let h = 0x811c9dc5; for (const c of t) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h; };
+  const tryCode = () => {
+    const inp = document.getElementById('setCode'), msg = document.getElementById('setCodeMsg');
+    const v = String(inp.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!v) return;
+    if (codeHash(v) === 973105413 && game.progress && game.progress.testerSkins(true)) {
+      msg.textContent = tr('✓ All skins unlocked on this device', '✓ כל הסקינים נפתחו במכשיר הזה');
+      inp.value = ''; inp.blur();
+      try { game.audio.click(); } catch (e) { /* no sound */ }
+    } else msg.textContent = tr('Wrong code', 'קוד שגוי');
+  };
+  document.getElementById('setCodeGo').addEventListener('click', e => { e.currentTarget.blur(); tryCode(); });
+  document.getElementById('setCode').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') tryCode(); });
+}
+
 // Owner's test mode: tap the SHIP SQUAD title 7 times within 3 seconds = all skins on / off (web only).
 if (!window.Capacitor && !window.NEON_STORE_BUILD) {
   let taps = [];
-  document.querySelectorAll('h1').forEach(h => h.addEventListener('click', () => {
+  document.querySelectorAll('h1').forEach(h => { h.style.touchAction = 'manipulation'; h.style.userSelect = 'none'; h.style.webkitUserSelect = 'none'; }, null);
+  document.querySelectorAll('h1').forEach(h => h.addEventListener('pointerup', () => {
     const now = Date.now(); taps = taps.filter(t => now - t < 5000); taps.push(now);
     if (taps.length < 7 || !game.progress) return;
     taps = [];
