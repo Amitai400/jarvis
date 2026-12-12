@@ -3994,11 +3994,14 @@ class GameManager {
     if (this.isBossLevel) {
       // BOSS LEVEL: just the boss (it brings its own escorts). Defeat it to continue.
       const tier = n / 5;
+      // Every boss fight starts with at least 4 lives (not in the one-life event).
+      if (!(this.event && this.event.id === 'onelife') && this.lives < 4) this.lives = 4;
+      this.bossPuT = 4;   // power-ups (better guns, shield, life) keep arriving during the fight
       this.spawnQueue = ['boss'];
       this.spawnInterval = 1; this.spawnTimer = 1.6;
       this.levelTotal = 1; this.levelGoal = 1; this.levelKills = 0;
       this.banner = { text: tr(`BOSS LEVEL ${n}`, `שלב בוס ${n}`),
-        sub: tr(`${bossName(tier)} APPROACHES · DESTROY IT TO CONTINUE`, `${bossName(tier)} מתקרב · השמד אותו כדי להמשיך`), t: 3, color: '#ff2b6a' };
+        sub: tr(`${bossName(tier)} APPROACHES · 4 LIVES · GRAB THE POWER-UPS!`, `${bossName(tier)} מתקרב · 4 חיים · אסוף את השדרוגים!`), t: 3, color: '#ff2b6a' };
       return;
     }
     // Gentle curve: regular levels stay easier than the boss that follows them.
@@ -4526,6 +4529,14 @@ class GameManager {
 
       if (this.tutorial) this.updateTutorial(dt);
       // Spawning (held back while the tutorial teaches moving and firing)
+      // Boss fights: a power-up appears every few seconds somewhere on the screen.
+      if (!this.mpGuest && this.isBossLevel && this.boss && !this.boss.dead && !this.boss.entering && this.intermission <= 0) {
+        this.bossPuT = (this.bossPuT || 0) - dt;
+        if (this.bossPuT <= 0) {
+          this.bossPuT = 6;
+          if (this.powerups.length < 3) this.maybeDropPowerUp(rand(this.w * 0.12, this.w * 0.88), rand(this.h * 0.45, this.h * 0.85), 99);
+        }
+      }
       if (!this.mpGuest && this.spawnQueue.length && !(this.tutorial && this.tutorial.step < 2)) {
         this.spawnTimer -= dt;
         if (this.spawnTimer <= 0) { this.spawnFromQueue(); this.spawnTimer = this.spawnInterval; }
